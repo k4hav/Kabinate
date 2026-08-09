@@ -66,7 +66,7 @@ No React, no npm install, no bundler. One file in, one game out.
 ## ♚ Running Locally
 
 ```bash
-git clone https://github.com/k4hav/kabinate-chess.git
+git clone https://github.com/k4hav/Kabinate.git
 cd kabinate-chess
 ```
 
