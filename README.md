@@ -67,7 +67,7 @@ No React, no npm install, no bundler. One file in, one game out.
 
 ```bash
 git clone https://github.com/k4hav/Kabinate.git
-cd kabinate-chess
+cd Kabinate
 ```
 
 Then just open `chess.html` in any modern browser — that's it. No server, no install step.
