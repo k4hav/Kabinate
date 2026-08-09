@@ -1001,6 +1001,8 @@
   const blackClockEl = document.getElementById('blackClock');
   const whiteCardEl = document.getElementById('whiteCard');
   const blackCardEl = document.getElementById('blackCard');
+  const whiteNameEl = whiteCardEl.querySelector('.player-name');
+  const blackNameEl = blackCardEl.querySelector('.player-name');
   const whiteCapturedEl = document.getElementById('whiteCaptured');
   const blackCapturedEl = document.getElementById('blackCaptured');
   const statusLineEl = document.getElementById('statusLine');
@@ -1145,7 +1147,7 @@
       const move = chooseComputerMove(gameState, depth);
       computerThinking = false;
       if(move) finalizeMove(move);
-    }, 450);
+    }, 1500);
   }
 
   function playMoveSounds(move, result){
@@ -1287,6 +1289,13 @@
     gameOverFlag = false;
     vsComputer = (opponentMode !== 'human');
     computerThinking = false;
+    if(vsComputer){
+      whiteNameEl.textContent = 'You';
+      blackNameEl.textContent = 'AI';
+    } else {
+      whiteNameEl.textContent = 'White';
+      blackNameEl.textContent = 'Black';
+    }
     unlimited = (minsValue === 'unlimited');
     const secs = unlimited ? 0 : parseInt(minsValue,10)*60;
     whiteTime = secs; blackTime = secs;
@@ -1300,7 +1309,7 @@
     Sound.gameStart();
   }
 
-  document.querySelectorAll('.time-btn').forEach(btn=>{
+  document.querySelectorAll('.time-btn:not(.opp-btn)').forEach(btn=>{
     btn.addEventListener('click', ()=> startGame(btn.dataset.mins));
   });
 
