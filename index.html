@@ -101,6 +101,13 @@
   .time-btn .label{ display:block; font-family:var(--font-body); font-size:11px; color:var(--muted); margin-top:3px; letter-spacing:.5px; text-transform:uppercase;}
   .time-btn:hover{ border-color:var(--brass); transform:translateY(-2px); background:#2b2015; }
   .time-btn.unlimited{ grid-column:1 / -1; }
+  .opp-btn{ position:relative; }
+  .opp-btn.active{
+    border-color:var(--brass);
+    background:#2b2015;
+    box-shadow:0 0 0 1px var(--brass);
+  }
+  .opp-btn.active .mins{ color:var(--ivory); }
 
   .promo-choices{ display:flex; gap:10px; justify-content:center; }
   .promo-choices button{
@@ -309,6 +316,13 @@
   <div id="setupOverlay" class="overlay">
     <div class="card-box">
       <h2>New Game</h2>
+      <p>Choose your opponent</p>
+      <div class="time-grid" id="opponentGrid" style="margin-bottom:18px;">
+        <button class="time-btn opp-btn active" data-opp="human"><span class="mins">🧑</span><span class="label">Human</span></button>
+        <button class="time-btn opp-btn" data-opp="easy"><span class="mins">🤖</span><span class="label">CPU Easy</span></button>
+        <button class="time-btn opp-btn" data-opp="medium"><span class="mins">🤖</span><span class="label">CPU Medium</span></button>
+        <button class="time-btn opp-btn" data-opp="hard"><span class="mins">🤖</span><span class="label">CPU Hard</span></button>
+      </div>
       <p>Choose a time control to begin</p>
       <div class="time-grid">
         <button class="time-btn" data-mins="10"><span class="mins">10</span><span class="label">Minutes</span></button>
@@ -412,8 +426,8 @@
     capture:   "https://raw.githubusercontent.com/k4hav/Kabinate/ce5e37f0596674a0e9ae78d4fbaa3c0c776f9df5/Audio/Gun%20Shot%20_.mp3",
     castle:    "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/cashel.mp3",
     promote:   "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/laugh%20puneet.mp3",
-    check:     "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Heen_Check.mp3",
-    checkmate: "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/check%20mate.mp3",
+    check:     "https://raw.githubusercontent.com/k4hav/Kabinate/ce5e37f0596674a0e9ae78d4fbaa3c0c776f9df5/Audio/Heen_Check.mp3",
+    checkmate: "https://raw.githubusercontent.com/k4hav/Kabinate/ce5e37f0596674a0e9ae78d4fbaa3c0c776f9df5/Audio/check%20mate.mp3",
     illegal:   "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Ayeein%20_Wrong%20move.mp3",
     gameStart: "https://raw.githubusercontent.com/k4hav/Kabinate/7759e8d699cac2dc00b52e4a6189e77dde409c5e/Audio/Suggestion.mp3",
     win:       "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Winning.mp4",
@@ -872,6 +886,108 @@
   }
 
   /* ============================================================
+     COMPUTER OPPONENT (minimax + alpha-beta pruning)
+     Human always plays White, computer always plays Black.
+     ============================================================ */
+  const PIECE_VALUE = { P:100, N:320, B:330, R:500, Q:900, K:0 };
+  const CENTER_SQUARES = { '3,3':1,'3,4':1,'4,3':1,'4,4':1, '2,2':1,'2,3':1,'2,4':1,'2,5':1,'3,2':1,'3,5':1,'4,2':1,'4,5':1,'5,2':1,'5,3':1,'5,4':1,'5,5':1 };
+
+  function evaluateBoard(board){
+    let score = 0;
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+      const p = board[r][c];
+      if(!p) continue;
+      let val = PIECE_VALUE[p.type];
+      if(CENTER_SQUARES[r+','+c]) val += (r>=3&&r<=4&&c>=3&&c<=4) ? 12 : 4;
+      score += p.color==='w' ? val : -val;
+    }
+    return score;
+  }
+
+  function generateAllMoves(state){
+    const moves = [];
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+      const p = state.board[r][c];
+      if(p && p.color===state.turn){
+        moves.push(...legalMoves(state, r, c));
+      }
+    }
+    // search captures first - helps alpha-beta prune faster
+    moves.sort((a,b)=> (b.capture?1:0) - (a.capture?1:0));
+    return moves;
+  }
+
+  function applySearchMove(state, move){
+    const newBoard = simulateMove(state, move);
+    return {
+      board: newBoard,
+      turn: state.turn==='w' ? 'b' : 'w',
+      castling: { wK:state.castling.wK, wQ:state.castling.wQ, bK:state.castling.bK, bQ:state.castling.bQ },
+      enPassant: move.doubleStep ? {r:(move.from.r+move.to.r)/2, c:move.from.c} : null,
+      halfmoveClock: 0,
+      fullmoveNumber: 1,
+      history: [],
+      positionCounts: {}
+    };
+  }
+
+  function minimax(state, depth, alpha, beta, maximizingWhite){
+    const moves = generateAllMoves(state);
+    if(moves.length===0){
+      if(isInCheck(state.board, state.turn)){
+        // side to move is checkmated - very good/bad score, prefer faster mates
+        return (state.turn==='w' ? -1 : 1) * (100000 + depth*100);
+      }
+      return 0; // stalemate
+    }
+    if(depth<=0){
+      return evaluateBoard(state.board);
+    }
+    if(maximizingWhite){
+      let best = -Infinity;
+      for(const m of moves){
+        const val = minimax(applySearchMove(state, m), depth-1, alpha, beta, false);
+        if(val>best) best=val;
+        if(best>alpha) alpha=best;
+        if(alpha>=beta) break;
+      }
+      return best;
+    } else {
+      let best = Infinity;
+      for(const m of moves){
+        const val = minimax(applySearchMove(state, m), depth-1, alpha, beta, true);
+        if(val<best) best=val;
+        if(best<beta) beta=best;
+        if(alpha>=beta) break;
+      }
+      return best;
+    }
+  }
+
+  function chooseComputerMove(state, depth){
+    const moves = generateAllMoves(state);
+    if(moves.length===0) return null;
+    // shuffle so equally-good moves aren't always picked in the same order
+    for(let i=moves.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [moves[i],moves[j]] = [moves[j],moves[i]];
+    }
+    let bestMove = moves[0];
+    let bestVal = Infinity; // computer is Black - wants the lowest (most Black-favoring) score
+    for(const m of moves){
+      const ns = applySearchMove(state, m);
+      const val = minimax(ns, Math.max(depth-1,0), -Infinity, Infinity, ns.turn==='w');
+      if(val < bestVal){
+        bestVal = val;
+        bestMove = m;
+      }
+    }
+    return bestMove;
+  }
+
+  const COMPUTER_DEPTH = { easy:1, medium:2, hard:3 };
+
+  /* ============================================================
      UI / APP STATE
      ============================================================ */
   const boardEl = document.getElementById('board');
@@ -902,6 +1018,18 @@
   let whiteTime = 0, blackTime = 0;
   let clockRunning = false;
   let clockInterval = null;
+  let opponentMode = 'human'; // 'human' | 'easy' | 'medium' | 'hard'
+  let vsComputer = false;
+  const computerColor = 'b'; // computer always plays Black, human always plays White
+  let computerThinking = false;
+
+  document.querySelectorAll('.opp-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('.opp-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      opponentMode = btn.dataset.opp;
+    });
+  });
 
   function formatTime(sec){
     if(unlimited) return '∞';
@@ -958,7 +1086,7 @@
   }
 
   function onSquareClick(r,c){
-    if(gameOverFlag) return;
+    if(gameOverFlag || computerThinking) return;
     const piece = gameState.board[r][c];
 
     if(!selected){
@@ -1004,6 +1132,20 @@
     renderAll();
     playMoveSounds(move, result);
     handleGameStatus(result.status);
+    maybeComputerMove();
+  }
+
+  function maybeComputerMove(){
+    if(!vsComputer || gameOverFlag) return;
+    if(gameState.turn !== computerColor) return;
+    computerThinking = true;
+    statusLineEl.textContent = 'Computer is thinking…';
+    setTimeout(()=>{
+      const depth = COMPUTER_DEPTH[opponentMode] || 2;
+      const move = chooseComputerMove(gameState, depth);
+      computerThinking = false;
+      if(move) finalizeMove(move);
+    }, 450);
   }
 
   function playMoveSounds(move, result){
@@ -1143,6 +1285,8 @@
     gameState = createInitialState();
     selected = null; lastMove = null; pendingPromotion = null;
     gameOverFlag = false;
+    vsComputer = (opponentMode !== 'human');
+    computerThinking = false;
     unlimited = (minsValue === 'unlimited');
     const secs = unlimited ? 0 : parseInt(minsValue,10)*60;
     whiteTime = secs; blackTime = secs;
