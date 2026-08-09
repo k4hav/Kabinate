@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
-<title>Cabinet Chess</title>
+<title>Kabinate Chess</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -284,13 +284,23 @@
     }
     #moveLogPanel{ max-height:160px; }
   }
+
+  footer{
+    margin-top:28px;
+    text-align:center;
+    color:var(--muted);
+    font-family:var(--font-mono);
+    font-size:11.5px;
+    letter-spacing:.4px;
+    opacity:.7;
+  }
 </style>
 </head>
 <body>
   <div id="errorBanner" hidden></div>
 
   <header>
-    <h1>Cabinet Chess</h1>
+    <h1>Kabinate Chess</h1>
     <p>Select a piece, then select the square to move it to. No legal-move hints — plays like a real board. Illegal moves simply cannot be completed.</p>
     <div class="hairline"></div>
   </header>
@@ -369,6 +379,8 @@
     </div>
   </main>
 
+  <footer>&copy; 2026 Kabinate Chess. All rights reserved by k4hav.</footer>
+
 <noscript>
   <div style="max-width:420px;margin:40px auto;text-align:center;color:#ffe4de;background:#5c1a12;padding:20px;border-radius:10px;font-family:sans-serif;">
     This game needs JavaScript enabled to run. Please enable JavaScript in your browser and reload the page.
@@ -389,8 +401,44 @@
   "use strict";
 
   /* ============================================================
-     SOUND ENGINE (Web Audio API - synthesized, no external files)
+     SOUND ENGINE
+     - Custom uploaded audio clips for most events (HTML5 Audio)
+     - A couple of events fall back to a tiny synthesized default
+       tone since no custom clip was provided for them
      ============================================================ */
+
+  const AUDIO_URLS = {
+    move:      "https://raw.githubusercontent.com/k4hav/Kabinate/fcda1c112cc29f30dee9c87b41194c3411baf747/Audio/Gun%20Reload.mp3",
+    capture:   "https://raw.githubusercontent.com/k4hav/Kabinate/ce5e37f0596674a0e9ae78d4fbaa3c0c776f9df5/Audio/Gun%20Shot%20_.mp3",
+    castle:    "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/cashel.mp3",
+    promote:   "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/laugh%20puneet.mp3",
+    check:     "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Heen_Check.mp3",
+    checkmate: "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/check%20mate.mp3",
+    illegal:   "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Ayeein%20_Wrong%20move.mp3",
+    gameStart: "https://raw.githubusercontent.com/k4hav/Kabinate/7759e8d699cac2dc00b52e4a6189e77dde409c5e/Audio/Suggestion.mp3",
+    win:       "https://raw.githubusercontent.com/k4hav/Kabinate/e3a7158232e805cff73caafe75fe7d9a4472ef48/Audio/Winning.mp4",
+    draw:      "https://raw.githubusercontent.com/k4hav/Kabinate/7759e8d699cac2dc00b52e4a6189e77dde409c5e/Audio/Get%20out%20sound%20effect__%28M4A_128K%29.mp3.mp4"
+  };
+
+  // preload each clip once so playback fires instantly
+  const audioCache = {};
+  Object.keys(AUDIO_URLS).forEach(key=>{
+    const a = new Audio(AUDIO_URLS[key]);
+    a.preload = 'auto';
+    audioCache[key] = a;
+  });
+
+  function playClip(name, vol){
+    const src = audioCache[name];
+    if(!src) return;
+    try{
+      const node = src.cloneNode(true); // clone so overlapping plays don't cut each other off
+      node.volume = vol !== undefined ? vol : 0.7;
+      node.play().catch(()=>{});
+    }catch(e){}
+  }
+
+  // ---- tiny synthesized fallback engine, used only where no custom clip was given ----
   let audioCtx = null;
   function getCtx(){
     if(!audioCtx){
@@ -423,72 +471,25 @@
     osc.stop(t0 + dur + 0.02);
   }
 
-  function noiseBurst(startOffset, dur, opts){
-    opts = opts || {};
-    const ctx = getCtx();
-    if(!ctx) return;
-    const t0 = ctx.currentTime + (startOffset||0);
-    const bufferSize = Math.floor(ctx.sampleRate * dur);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for(let i=0;i<bufferSize;i++){ data[i] = (Math.random()*2-1) * (1 - i/bufferSize); }
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const filt = ctx.createBiquadFilter();
-    filt.type = opts.filterType || 'bandpass';
-    filt.frequency.value = opts.filterFreq || 1200;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(opts.vol || 0.22, t0);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(filt);
-    filt.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(t0);
-  }
-
   const Sound = {
-    move(){ noiseBurst(0, 0.09, {filterFreq:900, filterType:'lowpass', vol:0.28}); },
-    capture(){
-      noiseBurst(0, 0.11, {filterFreq:1600, filterType:'bandpass', vol:0.32});
-      tone(180, 0.005, 0.09, {type:'square', vol:0.12});
-    },
-    castle(){
-      Sound.move();
-      tone(520, 0.09, 0.09, {type:'triangle', vol:0.14});
-    },
-    promote(){
-      tone(523.25, 0, 0.09, {type:'sine', vol:0.16});
-      tone(659.25, 0.09, 0.09, {type:'sine', vol:0.16});
-      tone(783.99, 0.18, 0.14, {type:'sine', vol:0.18});
-    },
+    move(){ playClip('move'); },
+    capture(){ playClip('capture'); },
+    castle(){ playClip('castle'); },
+    promote(){ playClip('promote'); },
+    check(){ playClip('check'); },
+    checkmate(){ playClip('checkmate'); },
+    illegal(){ playClip('illegal'); },
+    gameStart(){ playClip('gameStart'); },
+    win(){ playClip('win'); },
+    draw(){ playClip('draw'); },
+    // no custom clip given for these two -> keep the small synthesized default
     turnChange(){
       tone(700, 0, 0.045, {type:'sine', vol:0.07});
-    },
-    check(){
-      tone(880, 0, 0.11, {type:'square', vol:0.14});
-      tone(880, 0.14, 0.11, {type:'square', vol:0.14});
-    },
-    illegal(){
-      tone(150, 0, 0.14, {type:'sawtooth', vol:0.12, slideTo:90});
-    },
-    gameStart(){
-      tone(392.00, 0, 0.1, {type:'sine', vol:0.14});
-      tone(523.25, 0.1, 0.12, {type:'sine', vol:0.16});
-    },
-    win(){
-      tone(523.25, 0, 0.14, {type:'triangle', vol:0.18});
-      tone(659.25, 0.14, 0.14, {type:'triangle', vol:0.18});
-      tone(783.99, 0.28, 0.14, {type:'triangle', vol:0.18});
-      tone(1046.50, 0.42, 0.32, {type:'triangle', vol:0.2});
     },
     lose(){
       tone(392.00, 0, 0.16, {type:'triangle', vol:0.16});
       tone(329.63, 0.16, 0.16, {type:'triangle', vol:0.16});
       tone(261.63, 0.32, 0.30, {type:'triangle', vol:0.16});
-    },
-    draw(){
-      tone(440, 0, 0.16, {type:'sine', vol:0.14});
-      tone(440, 0.2, 0.22, {type:'sine', vol:0.14});
     }
   };
 
@@ -1099,7 +1100,9 @@
     clockRunning = false;
     clearInterval(clockInterval);
     showResultModal(reason, winnerColor);
-    if(reason==='checkmate' || reason==='timeout' || reason==='resignation'){
+    if(reason==='checkmate'){
+      Sound.checkmate();
+    } else if(reason==='timeout' || reason==='resignation'){
       if(winnerColor==='w'){ Sound.win(); } else { Sound.lose(); }
     } else {
       Sound.draw();
